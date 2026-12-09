@@ -1,0 +1,354 @@
+{
+  "name": "Workflow 3: Team Morning Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "11f47906-a022-48f7-8844-1681e1488448",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id",
+          "cachedResultName": "YOUR_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Appointments"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "358069fd-47b1-4ada-87a2-b1affeafeec0",
+      "name": "Get Today's Appointments"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst rows = $input.all().map(item => item.json);\n\nconst today = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Manila',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit'\n}).format(new Date());\n\nconst groups = new Map();\n\nfor (const row of rows) {\n  const appointmentDate = String(row.appointment_date ?? '').slice(0, 10);\n  const status = String(row.status ?? '').trim().toLowerCase();\n  const processingStatus = String(row.processing_status ?? '').trim().toLowerCase();\n  const email = String(row.assigned_email ?? '').trim();\n\n  // Only include today's valid, processed appointments.\n  if (appointmentDate !== today) continue;\n  if (!['confirmed', 'scheduled'].includes(status)) continue;\n  if (processingStatus !== 'processed') continue;\n  if (!email) continue;\n\n  if (!groups.has(email)) {\n    groups.set(email, {\n      assigned_to: row.assigned_to,\n      assigned_email: email,\n      digest_date: today,\n      appointments: []\n    });\n  }\n\n  groups.get(email).appointments.push({\n    appointment_id: row.appointment_id,\n    client_name: row.client_name,\n    appointment_time: row.appointment_time,\n    service: row.service,\n    location: row.location\n  });\n}\n\nreturn Array.from(groups.values()).map(group => {\n  group.appointments.sort((a, b) =>\n    String(a.appointment_time).localeCompare(String(b.appointment_time))\n  );\n\n  const appointmentLines = group.appointments.map((a, index) =>\n    `${index + 1}. ${a.appointment_time} | ${a.client_name}\\n` +\n    `   Service: ${a.service}\\n` +\n    `   Location: ${a.location}\\n` +\n    `   Appointment ID: ${a.appointment_id}`\n  );\n\n  return {\n    json: {\n      digest_date: group.digest_date,\n      assigned_to: group.assigned_to,\n      assigned_email: group.assigned_email,\n      appointment_count: group.appointments.length,\n      appointments: group.appointments,\n      subject: `Your Morning Appointment Digest - ${today}`,\n      message:\n        `Good morning, ${group.assigned_to}!\\n\\n` +\n        `Here is your appointment schedule for ${today}.\\n\\n` +\n        appointmentLines.join('\\n\\n') +\n        `\\n\\nYou have ${group.appointments.length} appointment(s) scheduled today.\\n\\n` +\n        `Please review your schedule and prepare accordingly.\\n\\n` +\n        `Morning Appointments Automation`\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "9b115015-182e-41c5-89c1-d4337d97e50c",
+      "name": "Group and Prepare Team Digests"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.assigned_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "435732de-8d26-4e92-8d86-741937688879",
+      "name": "Send Morning Digest",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id",
+          "cachedResultName": "YOUR_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 384726984,
+          "mode": "list",
+          "cachedResultName": "Digest_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "digest_date": "={{ $('Group and Prepare Team Digests').item.json.digest_date }}",
+            "assigned_to": "={{ $('Group and Prepare Team Digests').item.json.assigned_to }}",
+            "assigned_email": "={{ $('Group and Prepare Team Digests').item.json.assigned_email }}",
+            "appointment_count": "={{ $('Group and Prepare Team Digests').item.json.appointment_count }}",
+            "delivery_status": "SENT",
+            "sent_at": "={{ $now.setZone('Asia/Manila').toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "digest_date",
+              "displayName": "digest_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_to",
+              "displayName": "assigned_to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_email",
+              "displayName": "assigned_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_count",
+              "displayName": "appointment_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "delivery_status",
+              "displayName": "delivery_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "029630c7-cd5a-4f62-aad4-4aaacbf1d9fe",
+      "name": "Log Successful Digest"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id",
+          "cachedResultName": "YOUR_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 384726984,
+          "mode": "list",
+          "cachedResultName": "Digest_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "digest_date": "={{ $('Group and Prepare Team Digests').item.json.digest_date }}",
+            "assigned_to": "={{ $('Group and Prepare Team Digests').item.json.assigned_to }}",
+            "assigned_email": "={{ $('Group and Prepare Team Digests').item.json.assigned_email }}",
+            "appointment_count": "={{ $('Group and Prepare Team Digests').item.json.appointment_count }}",
+            "delivery_status": "FAILED",
+            "sent_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "error_message": "={{ $json.error.message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "digest_date",
+              "displayName": "digest_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_to",
+              "displayName": "assigned_to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "assigned_email",
+              "displayName": "assigned_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_count",
+              "displayName": "appointment_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "delivery_status",
+              "displayName": "delivery_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sent_at",
+              "displayName": "sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        96
+      ],
+      "id": "9434d071-4f11-4f63-b6a0-ede30394ce7f",
+      "name": "Log Failed Digest"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Today's Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Today's Appointments": {
+      "main": [
+        [
+          {
+            "node": "Group and Prepare Team Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group and Prepare Team Digests": {
+      "main": [
+        [
+          {
+            "node": "Send Morning Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Morning Digest": {
+      "main": [
+        [
+          {
+            "node": "Log Successful Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failed Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "G68CCMoKMwJ1IvsB",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
